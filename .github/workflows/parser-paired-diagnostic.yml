@@ -1,0 +1,54 @@
+name: Temporary parser paired diagnostic
+
+# Activation is an explicitly approved push of this exact diagnostic branch only.
+# Do not merge this workflow to main or dispatch another workflow to run it.
+on:
+  push:
+    branches: [kepler/jobbot-1238-paired-diagnostic]
+    paths:
+      - ".github/workflows/parser-paired-diagnostic.yml"
+      - ".github/scripts/parser-paired-diagnostic.mjs"
+      - ".github/scripts/parser-paired-diagnostic.fixtures.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parser-paired-diagnostic-1238
+  cancel-in-progress: false
+
+jobs:
+  paired:
+    if: github.repository == 'futuroptimist/jobbot3000'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out reviewed diagnostic branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: diagnostic
+      - name: Check out exact base
+        uses: actions/checkout@v5
+        with:
+          ref: ba27ccbacfd109fcfe1d5547021ca21d4a7fad63
+          persist-credentials: false
+          path: input-base
+      - name: Check out exact dependency candidate
+        uses: actions/checkout@v5
+        with:
+          ref: ee386d73192cc5ae0100fa1451770a30b7f79349
+          persist-credentials: false
+          path: input-candidate
+      - name: Set up exact historical Node and bundled npm
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20.20.2
+          package-manager-cache: false
+      - name: Test evidence collection
+        run: node --test diagnostic/.github/scripts/parser-paired-diagnostic.fixtures.mjs
+      - name: Prepare four isolated workspaces and run unfiltered units ABBA
+        # The script checks Ubuntu 26.04, Node 20.20.2 and npm 10.8.2.
+        # No cache save, provider access, packages, deployment, or artifacts.
+        run: node diagnostic/.github/scripts/parser-paired-diagnostic.mjs
