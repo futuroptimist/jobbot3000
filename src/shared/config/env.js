@@ -43,7 +43,9 @@ function normalizeEnvName(rawEnv) {
 }
 
 function loadFile(pathname) {
-  const result = loadDotenv({ path: pathname, override: true });
+  // dotenv 17 logs an informational banner by default, including on stdout.
+  // Keep command output machine-readable just as with dotenv 16.
+  const result = loadDotenv({ path: pathname, override: true, quiet: true });
   if (result.error) {
     throw result.error;
   }

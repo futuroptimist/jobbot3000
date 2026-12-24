@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,6 +26,31 @@ afterEach(async () => {
 });
 
 describe('loadEnvironment', () => {
+  it('keeps stdout machine-readable when loading environment files', async () => {
+    const dir = await createTempDir();
+    await fs.writeFile(path.join(dir, '.env'), 'JOBBOT_TEST_DOTENV_VALUE=base\n');
+    await fs.writeFile(path.join(dir, '.env.local'), 'JOBBOT_TEST_DOTENV_VALUE=local\n');
+    const env = { ...process.env };
+    delete env.DOTENV_CONFIG_DEBUG;
+    delete env.DOTENV_CONFIG_QUIET;
+    delete env.JOBBOT_TEST_DOTENV_VALUE;
+    const moduleUrl = new URL('../src/shared/config/env.js', import.meta.url).href;
+    const script = [
+      `import { loadEnvironment } from ${JSON.stringify(moduleUrl)};`,
+      'const result = loadEnvironment({ cwd: process.argv[1] });',
+      'const value = process.env.JOBBOT_TEST_DOTENV_VALUE;',
+      'process.stdout.write(JSON.stringify({ value, files: result.files.length }));'
+    ].join('\n');
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, dir], {
+      encoding: 'utf8',
+      env,
+      timeout: 10000
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toBe(JSON.stringify({ value: 'local', files: 2 }));
+  });
+
   it('loads environment variables from multiple .env files in order', async () => {
     const dir = await createTempDir();
     await fs.writeFile(path.join(dir, '.env'), 'FOO=base\nSHARED=base\n');
