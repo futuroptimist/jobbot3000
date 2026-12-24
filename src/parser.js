@@ -21,6 +21,12 @@ const REQUIREMENTS_HEADERS = [
   /\bWhat you(?:'|’)ll need\b/i
 ];
 
+// Fast rejection of non-headers without changing ordered matching on a hit.
+const REQUIREMENTS_PREFILTER = new RegExp(
+  REQUIREMENTS_HEADERS.map(pattern => pattern.source).join('|'),
+  'i'
+);
+
 const FALLBACK_REQUIREMENTS_HEADERS = [/\bResponsibilities\b/i];
 
 // Common bullet prefix regex. Strips '-', '+', '*', '•', '·', en/em dashes,
@@ -35,12 +41,10 @@ function stripBullet(line) {
   return line.replace(BULLET_PREFIX_RE, '').trim();
 }
 
+const FIELD_SEPARATOR_RE = /[:\-\u2013\u2014]/;
+
 function hasFieldSeparator(line) {
-  for (let i = 0; i < line.length; i += 1) {
-    const code = line.charCodeAt(i);
-    if (code === 58 || code === 45 || code === 8211 || code === 8212) return true;
-  }
-  return false;
+  return FIELD_SEPARATOR_RE.test(line);
 }
 
 /**
@@ -48,9 +52,10 @@ function hasFieldSeparator(line) {
  * Returns the line index and the matching pattern, or -1/null when not found.
  * Shared by header and field scanners to keep parsing logic consistent.
  */
-function findFirstPatternIndex(lines, patterns) {
+function findFirstPatternIndex(lines, patterns, prefilter) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
+    if (prefilter && !prefilter.test(line)) continue;
     for (let j = 0; j < patterns.length; j += 1) {
       const pattern = patterns[j];
       if (pattern.test(line)) {
@@ -67,7 +72,7 @@ function findFirstPatternIndex(lines, patterns) {
  * Prefers primary headers even if a fallback header appears earlier.
  */
 function findHeader(lines, primary, fallback) {
-  const primaryResult = findFirstPatternIndex(lines, primary);
+  const primaryResult = findFirstPatternIndex(lines, primary, REQUIREMENTS_PREFILTER);
   if (primaryResult.index !== -1) return primaryResult;
   return findFirstPatternIndex(lines, fallback);
 }
