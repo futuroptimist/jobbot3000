@@ -409,9 +409,15 @@ function detectAtsWarnings(raw, format) {
 async function readRawContent(filePath, format) {
   if (format === 'pdf') {
     const buffer = await fs.readFile(filePath);
-    const { default: pdf } = await import('pdf-parse');
-    const data = await pdf(buffer);
-    return typeof data.text === 'string' ? data.text : '';
+    const { PDFParse } = await import('pdf-parse');
+    const parser = new PDFParse({ data: buffer });
+    try {
+      // Resume metadata must not analyze synthetic page-number markers as candidate content.
+      const data = await parser.getText({ pageJoiner: '' });
+      return typeof data.text === 'string' ? data.text : '';
+    } finally {
+      await parser.destroy();
+    }
   }
   return fs.readFile(filePath, 'utf-8');
 }

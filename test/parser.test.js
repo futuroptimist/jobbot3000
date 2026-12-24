@@ -58,6 +58,23 @@ Requirements:
     expect(parsed.requirements).toEqual(['Build things']);
   });
 
+  it('ignores unrelated separators and preserves whitespace and separator handling', () => {
+    const text = [
+      'Description: role details',
+      'Job Title without separator',
+      'Title:',
+      '\tJob\tTitle — Senior Engineer',
+      'Employer – Example Corp',
+      'Location - Remote',
+      'Title: Later role'
+    ].join('\n');
+    expect(parseJobText(text)).toMatchObject({
+      title: 'Senior Engineer',
+      company: 'Example Corp',
+      location: 'Remote'
+    });
+  });
+
   it('extracts company from Employer header', () => {
     const text = `Title: Engineer\nEmployer: ACME Corp`;
     expect(parseJobText(text)).toMatchObject({ company: 'ACME Corp' });
@@ -136,6 +153,16 @@ Requirements:
 `;
     const parsed = parseJobText(text);
     expect(parsed.requirements).toEqual(['Must do things']);
+  });
+
+  it('preserves primary pattern order when multiple headers share a line', () => {
+    const parsed = parseJobText('Qualifications Requirements: Build systems\n- Test code');
+    expect(parsed.requirements).toEqual(['Qualifications : Build systems', 'Test code']);
+  });
+
+  it('does not confuse partial header words with primary requirement headers', () => {
+    const text = 'RequirementsExtra\nQualificationsExtra\nResponsibilities: Build systems';
+    expect(parseJobText(text).requirements).toEqual(['Build systems']);
   });
 
   it('stops capturing requirements at the next section header', () => {
