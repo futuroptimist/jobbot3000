@@ -1,10 +1,23 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+const pdfMocks = vi.hoisted(() => ({
+  create: vi.fn(),
+  getText: vi.fn(async () => ({ text: ' PDF content ' })),
+  destroy: vi.fn(async () => {}),
+}));
+
 vi.mock('pdf-parse', () => ({
-  default: vi.fn(async () => ({ text: ' PDF content ' }))
+  PDFParse: class {
+    constructor(options) {
+      pdfMocks.create(options);
+    }
+
+    getText = pdfMocks.getText;
+    destroy = pdfMocks.destroy;
+  },
 }));
 
 import { loadResume } from '../src/resume.js';
@@ -21,6 +34,10 @@ async function withTempFile(ext, content, fn) {
 }
 
 describe('loadResume', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('trims plain text files', async () => {
     const result = await withTempFile('.txt', '  hello world  ', loadResume);
     expect(result).toBe('hello world');
@@ -50,9 +67,36 @@ describe('loadResume', () => {
     expect(result).toBe('Heading\n\nitalic text');
   });
 
-  it('uses pdf-parse for PDF files', async () => {
+  it('uses pdf-parse for PDF files and destroys the parser after extraction', async () => {
     const result = await withTempFile('.pdf', 'dummy', loadResume);
     expect(result).toBe('PDF content');
+    expect(pdfMocks.create).toHaveBeenCalledExactlyOnceWith({ data: Buffer.from('dummy') });
+    expect(pdfMocks.getText).toHaveBeenCalledExactlyOnceWith({ pageJoiner: '' });
+    expect(pdfMocks.destroy).toHaveBeenCalledTimes(1);
+    expect(pdfMocks.getText.mock.invocationCallOrder[0])
+      .toBeLessThan(pdfMocks.destroy.mock.invocationCallOrder[0]);
+  });
+
+  it('destroys a failed PDF parser and preserves the import error and telemetry', async () => {
+    const failure = new Error('Invalid PDF');
+    const record = vi.fn();
+    pdfMocks.getText.mockRejectedValueOnce(failure);
+    await withTempFile('.pdf', 'dummy', async file => {
+      await expect(loadResume(file, { telemetry: { record } })).rejects.toBe(failure);
+    });
+    expect(pdfMocks.destroy).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      event: 'resume-import',
+      status: 'error',
+      message: failure.message,
+    }));
+  });
+
+  it('handles PDFs whose parser returns no text', async () => {
+    pdfMocks.getText.mockResolvedValueOnce({ text: undefined });
+    const result = await withTempFile('.pdf', 'dummy', loadResume);
+    expect(result).toBe('');
+    expect(pdfMocks.destroy).toHaveBeenCalledTimes(1);
   });
 
   it('handles uppercase PDF extension', async () => {
