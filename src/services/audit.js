@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 
 import { z } from 'zod';
 
+import { legacyDateTimeSchema } from '../domain/legacyDateTime.js';
 import { isNativeSqliteFailure } from './loadSqlite.js';
 
 const require = createRequire(import.meta.url);
@@ -79,9 +80,9 @@ export const auditEntrySchema = z.object({
   opportunityUid: z.string().optional(),
   actor: z.string().optional(),
   action: z.string().min(1),
-  occurredAt: z.string().datetime(),
-  payload: z.record(z.any()).optional(),
-  createdAt: z.string().datetime(),
+  occurredAt: legacyDateTimeSchema(),
+  payload: z.record(z.string(), z.any()).optional(),
+  createdAt: legacyDateTimeSchema(),
 });
 
 function computeAuditUid({ eventUid, action, occurredAt }) {

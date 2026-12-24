@@ -19,6 +19,7 @@ function toNumber(value, fallback, { min = 0 } = {}) {
 export function getHttpClientFeatureConfig() {
   if (!cachedHttpClientConfig) {
     const config = loadConfig();
+    /** @type {Partial<ReturnType<typeof loadConfig>['features']['httpClient']>} */
     const httpClient = config.features?.httpClient ?? {};
     cachedHttpClientConfig = {
       maxRetries: toInteger(httpClient.maxRetries, 2, { min: 0 }),
