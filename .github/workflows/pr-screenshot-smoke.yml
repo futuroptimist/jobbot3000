@@ -1,0 +1,62 @@
+name: PR screenshot smoke
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pr-screenshot-smoke.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/generate-web-screenshots.js"
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Generate and verify synthetic screenshot fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # The screenshot generator uses synthetic fixtures on a loopback web server.
+          # Move old tracked images aside in this disposable checkout so the checks
+          # cannot pass against existing images. Nothing is committed or uploaded.
+          originals="$(mktemp -d "$RUNNER_TEMP/jobbot-screenshot-originals.XXXXXX")"
+          for slug in overview applications commands analytics audits; do
+            mv -- "docs/screenshots/$slug.png" "$originals/"
+          done
+
+          npm run web:screenshots | tee "$RUNNER_TEMP/jobbot-screenshot-smoke.log"
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import re
+          import struct
+          from pathlib import Path
+
+          log = (Path(os.environ["RUNNER_TEMP"]) / "jobbot-screenshot-smoke.log").read_text()
+          slugs = ("overview", "applications", "commands", "analytics", "audits")
+          digests = set()
+          for slug in slugs:
+              assert re.search(rf"Capturing {slug} view from http://127\.0\.0\.1:\d+/#" + slug, log), slug
+              assert f"Saved docs/screenshots/{slug}.png" in log, slug
+              data = (Path("docs/screenshots") / f"{slug}.png").read_bytes()
+              assert len(data) > 1024 and data[:8] == b"\x89PNG\r\n\x1a\n", slug
+              assert data[12:16] == b"IHDR" and data[-8:-4] == b"IEND", slug
+              width, height = struct.unpack(">II", data[16:24])
+              assert width == 1440 and height >= 900, (slug, width, height)
+              digests.add(hashlib.sha256(data).hexdigest())
+              print(f"{slug}: {width}x{height}, {len(data)} bytes")
+          assert len(digests) == len(slugs), "Expected five distinct route screenshots"
+          PY
