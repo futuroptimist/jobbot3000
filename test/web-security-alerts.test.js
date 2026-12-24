@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -18,13 +18,14 @@ async function startServer(options) {
   return server;
 }
 
-async function readAlertFiles(dir, attempts = 5) {
+async function readAlertFiles(dir, expectedCount, attempts = 5) {
+  let entries = [];
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const entries = await fs.readdir(dir);
-    if (entries.length > 0) return entries;
+    entries = await fs.readdir(dir);
+    if (entries.length >= expectedCount) return entries;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  return [];
+  return entries;
 }
 
 afterEach(async () => {
@@ -35,6 +36,43 @@ afterEach(async () => {
 });
 
 describe("web security alerts", () => {
+  it("waits for both files when the first alert arrives before the backup", async () => {
+    const outbox = await fs.mkdtemp(
+      path.join(os.tmpdir(), "jobbot-alert-order-"),
+    );
+    const readdir = fs.readdir.bind(fs);
+    let observedFirstOnly = false;
+    const read = vi
+      .spyOn(fs, "readdir")
+      .mockImplementation(async (dir, ...args) => {
+        const entries = await readdir(dir, ...args);
+        if (dir === outbox && !observedFirstOnly) {
+          expect(entries).toEqual(["first.eml"]);
+          observedFirstOnly = true;
+          await fs.writeFile(
+            path.join(outbox, "backup.eml"),
+            "synthetic backup alert",
+          );
+        }
+        return entries;
+      });
+
+    try {
+      await fs.writeFile(
+        path.join(outbox, "first.eml"),
+        "synthetic first alert",
+      );
+      expect((await readAlertFiles(outbox, 2)).sort()).toEqual([
+        "backup.eml",
+        "first.eml",
+      ]);
+      expect(observedFirstOnly).toBe(true);
+    } finally {
+      read.mockRestore();
+      await fs.rm(outbox, { recursive: true, force: true });
+    }
+  });
+
   it("sends on-call alerts for security events", async () => {
     const outbox = await fs.mkdtemp(path.join(os.tmpdir(), "jobbot-alerts-"));
     const rotation = ["pager@oncall.example", "backup@oncall.example"];
@@ -53,13 +91,20 @@ describe("web security alerts", () => {
 
     expect(response.status).toBe(403);
 
-    const alertFiles = await readAlertFiles(outbox);
+    const alertFiles = await readAlertFiles(outbox, rotation.length);
     expect(alertFiles).toHaveLength(rotation.length);
 
-    const sample = await fs.readFile(path.join(outbox, alertFiles[0]), "utf8");
-    expect(sample).toMatch(/web security alert/i);
-    expect(sample).toMatch(/category:\s*csrf/i);
-    expect(sample).toMatch(/web-operational-playbook/i);
+    const recipients = [];
+    for (const file of alertFiles) {
+      const sample = await fs.readFile(path.join(outbox, file), "utf8");
+      expect(sample).toMatch(/web security alert/i);
+      expect(sample).toMatch(/category:\s*csrf/i);
+      expect(sample).toMatch(/web-operational-playbook/i);
+      const recipient = sample.match(/^To: (.+)$/m)?.[1];
+      expect(recipient).toBeDefined();
+      recipients.push(recipient);
+    }
+    expect(recipients.sort()).toEqual([...rotation].sort());
 
     await fs.rm(outbox, { recursive: true, force: true });
   });
