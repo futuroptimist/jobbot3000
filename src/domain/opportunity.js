@@ -1,5 +1,6 @@
 // Generated runtime companion for opportunity.ts
 import { z } from 'zod';
+import { legacyDateTimeSchema } from './legacyDateTime.js';
 
 export const lifecycleStateSchema = z.enum([
   'recruiter_outreach',
@@ -24,8 +25,8 @@ export const opportunityEventSchema = z.object({
   eventUid: z.string().min(1),
   opportunityUid: z.string().min(1),
   type: opportunityEventTypeSchema,
-  occurredAt: z.string().datetime(),
-  payload: z.record(z.any()).optional(),
+  occurredAt: legacyDateTimeSchema(),
+  payload: z.record(z.string(), z.any()).optional(),
 });
 
 export const opportunitySchema = z.object({
@@ -35,8 +36,8 @@ export const opportunitySchema = z.object({
   contactEmail: z.string().email().optional(),
   contactName: z.string().optional(),
   lifecycleState: lifecycleStateSchema,
-  firstSeenAt: z.string().datetime(),
-  lastEventAt: z.string().datetime().optional(),
+  firstSeenAt: legacyDateTimeSchema(),
+  lastEventAt: legacyDateTimeSchema().optional(),
   subject: z.string().optional(),
   source: z.string().optional(),
 });

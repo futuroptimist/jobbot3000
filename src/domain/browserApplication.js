@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { legacyDateTimeSchema } from "./legacyDateTime.js";
 
 export const browserApplicationLifecycleStatusSchema = z.enum([
   "applied",
@@ -56,7 +57,7 @@ export const browserApplicationLifecycleProvenanceSchema = z.enum([
   "inferred",
 ]);
 
-const isoDateTimeSchema = z.string().datetime({ offset: true });
+const isoDateTimeSchema = legacyDateTimeSchema({ offset: true });
 const isoDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
