@@ -12,7 +12,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with: { node-version: 20, cache: npm }
       - run: npm ci --ignore-scripts
       - run: npm run typecheck && npm run build:site
